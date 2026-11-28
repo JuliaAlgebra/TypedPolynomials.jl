@@ -5,25 +5,30 @@ function _assign_new_variable(name::Symbol, order)
     return :($(esc(name)) = $(_new_variable(name, order)))
 end
 
-function _split(expr::Expr)
-    @capture(expr, var_Symbol[lb_Int:ub_Int]) ||
-        error("Unsupported syntax. Expected x[a:b] for literal integers a and b")
-    var, lb, ub
-end
-
 function _assign_new_variable(expr::Expr, order)
-    var, lb, ub = _split(expr)
-    :(
-        $(esc(var)) =
-            $(Expr(:tuple, [_new_variable(Symbol("$var[$i]"), order) for i = lb:ub]...))
-    )
+    if !@capture(expr, var_Symbol[indices__]) || isempty(indices)
+        error("Expected an indexed variable such as x[1:2, 1:3]")
+    end
+    ranges = map(indices) do index
+        if !@capture(index, lb_Int:ub_Int)
+            error("Expected a range of literal integers in each dimension")
+        end
+        lb:ub
+    end
+    variables = [
+        _new_variable(Symbol(var, "[", join(i, ","), "]"), order) for
+        i in Iterators.product(ranges...)
+    ]
+    value = if length(ranges) == 1
+        Expr(:tuple, variables...)
+    else
+        :(reshape(Variable[$(variables...)], $(size(variables)...)))
+    end
+    return :($(esc(var)) = $value)
 end
 
 _return_name(s::Symbol) = esc(s)
-function _return_name(expr::Expr)
-    var, lb, ub = _split(expr)
-    esc(var)
-end
+_return_name(expr::Expr) = esc(first(expr.args))
 
 """
 Construct polynomial variables and bind them to local variables of the same
@@ -40,6 +45,13 @@ Create several variables at the same time:
 Create a tuple of variables x = (x1, x2, x3, x4):
 
     @polyvar(x[1:4])
+
+Create an array with one literal integer range per dimension:
+
+    @polyvar A[1:3, 1:3, 1:22]
+
+For example, `A[2, 1, 22]` holds the variable named `A[2,1,22]`.
+Array positions are one-based. The declared ranges supply the variable names.
 
 Create variables x, y, a = (a1, a2, a3):
 

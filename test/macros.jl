@@ -83,6 +83,21 @@ const nonconstant_result = @polyvar nonconstant constant = false
         @test typeof(c) == Tuple{Variable{Symbol("c[1]"),G},Variable{Symbol("c[2]"),G}}
     end
 
+    @testset "multidimensional variables" begin
+        result = @polyvar A[1:3, 1:3, 1:22]
+        @test result === A
+        @test size(A) == (3, 3, 22)
+        for I in CartesianIndices(A)
+            @test MP.name(A[I]) == Symbol("A[", join(Tuple(I), ","), "]")
+        end
+        @polyvar B[0:1, -1:1] monomial_order = MP.LexOrder
+        @test B[2, 1] === Variable{Symbol("B[1,-1]"),MP.LexOrder}()
+        @polyvar C[1:0, 1:2]
+        @test size(C) == (0, 2)
+        @test_throws ErrorException macroexpand(@__MODULE__, :(@polyvar A[1:2, 1:n]))
+        @test_throws ErrorException macroexpand(@__MODULE__, :(@polyvar f(x)))
+    end
+
     @testset "macro assignments" begin
         x, (y1, y2) = @polyvar(x, y[1:2])
         @test typeof(x) == Variable{:x,G}
